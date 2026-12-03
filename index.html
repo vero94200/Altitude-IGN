@@ -428,16 +428,16 @@ function setMapLinks(lat, lon) {
   $("amaps").href = "https://maps.apple.com/?q=" + q;
   // Google Earth (web) : PC et smartphone (ouvre l'appli Google Earth si elle est installée)
   $("gearth").href = "https://earth.google.com/web/@" + lat.toFixed(7) + "," + lon.toFixed(7) + ",0a,1000d,35y,0h,0t,0r";
-  // Géoportail (IGN) : carte adaptée aux écrans de PC et de smartphone
-  $("ign").href = "https://www.geoportail.gouv.fr/carte?c=" + lon.toFixed(7) + "," + lat.toFixed(7) +
-    "&z=17&l0=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2::GEOPORTAIL:OGC:WMTS(1)&permalink=yes";
+  // cartes.gouv.fr (IGN) : carte adaptée aux écrans de PC et de smartphone
+  $("ign").href = "https://cartes.gouv.fr/explorer-les-cartes?c=" + lon.toFixed(7) + "," + lat.toFixed(7) +
+    "&z=17&l=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2$GEOPORTAIL:OGC:WMTS(1;1;1;0)&permalink=yes";
 }
 // Sans coordonnées valides, les liens restent actifs et ouvrent simplement l'application de cartes
 function clearMapLinks() {
   $("gmaps").href = "https://www.google.com/maps";
   $("amaps").href = "https://maps.apple.com/";
   $("gearth").href = "https://earth.google.com/web/";
-  $("ign").href = "https://www.geoportail.gouv.fr/carte";
+  $("ign").href = "https://cartes.gouv.fr/explorer-les-cartes";
 }
 // Liens mis à jour en direct dès que les coordonnées sont reconnues
 function updateMapLinksFromInput() {
