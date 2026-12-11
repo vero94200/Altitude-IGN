@@ -7,8 +7,11 @@ Belgique / België : altitudes via Open-Meteo Elevation (Copernicus GLO-90) et O
 Fonctionnalités / Functies
 
   Altitude d'un point : coordonnées, adresse, position GPS, commune / coördinaten, adres, GPS-locatie, gemeente
+  
   Plusieurs points en une fois, import de fichier (.txt, .csv, .gpx, .kml), export CSV / Meerdere punten tegelijk, bestand importeren, CSV-export
+  
   Profil altimétrique entre deux points ou le long d'un tracé / Hoogteprofiel tussen twee punten of langs een track
+  
   Comparaison avec l'altitude enregistrée par le GPS (fichiers GPX) / Vergelijking met de GPS-hoogte (GPX-bestanden)
 
 Liens Google Maps et Plans (Apple) / Links naar Google Maps en Apple Plans
