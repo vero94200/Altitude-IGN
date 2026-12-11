@@ -14,11 +14,4 @@ Fonctionnalités / Functies
   
   Comparaison avec l'altitude enregistrée par le GPS (fichiers GPX) / Vergelijking met de GPS-hoogte (GPX-bestanden)
 
-Liens Google Maps et Plans (Apple) / Links naar Google Maps en Apple Plans
-
-Déploiement / Implementatie
-Site statique (HTML/CSS/JS, sans dépendance ni clé d'API). Pour le mettre en ligne avec GitHub Pages :
-/ Statische site (HTML/CSS/JS, zonder afhankelijkheden of API-sleutel). Om online te gaan met GitHub Pages:
-
-GitHub → dépôt → Settings → Pages → Source : « Deploy from a branch », branche main, dossier / (root) → Save
-La page est ensuite visible à https://vero94200.github.io/Altitude-IGN/ (ou hébergez les fichiers sur n'importe quel serveur web)
+Liens Google Maps, Google earth / et Plans (Apple) / Links naar Google Maps, Google earth  en Apple Plans
