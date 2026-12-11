@@ -515,10 +515,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function fillSources() {
   const srcs = SOURCES[PAYS];
+  const defaultSource = PAYS === "fr" ? "ign_lidar_hd_mnt_multi_wld" : Object.keys(srcs)[0];
   for (const id of ["resource", "resourceN", "resourceP"]) {
     const sel = $(id), cur = sel.value;
     sel.innerHTML = Object.entries(srcs).map(([k, s]) => '<option value="' + k + '">' + t(s.label) + '</option>').join("");
-    if (cur && srcs[cur]) sel.value = cur;
+    sel.value = cur && srcs[cur] ? cur : defaultSource;
   }
 }
 
