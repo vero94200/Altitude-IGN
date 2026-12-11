@@ -163,6 +163,7 @@
 
   <button id="goN" data-i18n="goN">Calculer les altitudes</button>
   <button id="csv" class="sec" style="display:none" data-i18n="csvN">Exporter en CSV</button>
+ <button id="geojson" style="display:none">Exporter en GeoJSON (3D)</button>
   <div id="msgN"></div>
   <div id="tableN"></div>
 </div>
@@ -632,7 +633,14 @@ async function showCity(p) {
 
 // Accepte « 46.7256825, -1.5683537 » ou « 46°42'59.5"N 1°34'08.2"W »
 function parse(s) {
-  s = String(s || "").trim();
+ 
+const l93 = String(s || "").trim().match(/^(\d{5,7}(?:[.,]\d+)?)\s*[;,\s\t]\s*(\d{6,7}(?:[.,]\d+)?)$/);
+if (l93) {
+  const x = parseFloat(l93[1].replace(",", ".")), y = parseFloat(l93[2].replace(",", "."));
+  if (x > 90000 && x < 1300000 && y > 6000000 && y < 7200000) return lambert93ToWgs84(x, y);
+}
+
+s = String(s || "").trim();
   if (!s) return null;
   if (s.includes("°")) {
     const re = /(\d+(?:[.,]\d+)?)\s*°\s*(?:(\d+(?:[.,]\d+)?)\s*['’′]\s*)?(?:(\d+(?:[.,]\d+)?)\s*(?:"|”|″|'')\s*)?([NSEWO])/gi;
@@ -785,12 +793,35 @@ function kmlVertices(text) {
   if (pts.every(p => isNaN(p.ele) || p.ele === 0)) pts.forEach(p => { p.ele = NaN; });
   return { pts, skipped };
 }
+// Conversion mathématique Lambert 93 (EPSG:2154) -> WGS 84 (EPSG:4326)
+function lambert93ToWgs84(x, y) {
+  const c = 11754255.426096;
+  const e = 0.0818191910428158;
+  const n = 0.725607765053267;
+  const xs = 700000;
+  const ys = 12655612.049876;
 
-// Sommets d'un fichier GeoJSON (export cartes.gouv.fr, geojson.io...). Attention : GeoJSON écrit [longitude, latitude, altitude].
+  const a = Math.log(c / Math.sqrt(Math.pow(x - xs, 2) + Math.pow(y - ys, 2))) / n;
+  const lon = ((Math.atan(-(x - xs) / (y - ys))) / n + 3 / 180 * Math.PI) / Math.PI * 180;
+
+  let lat = 2 * Math.atan(Math.exp(a)) - Math.PI / 2;
+  for (let i = 0; i < 10; i++) {
+    lat = 2 * Math.atan(Math.pow((1 + e * Math.sin(lat)) / (1 - e * Math.sin(lat)), e / 2) * Math.exp(a)) - Math.PI / 2;
+  }
+  lat = lat / Math.PI * 180;
+
+  return { lon, lat };
+}
+
+// Sommets d'un fichier GeoJSON (export cartes.gouv.fr, geojson.io, QGIS Lambert 93...).
 // Priorité aux lignes, sinon aux contours de polygones, sinon aux points (comme pour le KML).
 function geojsonVertices(text) {
   let j;
   try { j = JSON.parse(text.replace(/^\ufeff/, "")); } catch (e) { return null; }
+  
+  // Détection explicite du CRS Lambert 93 (EPSG:2154) dans l'en-tête du fichier
+  const is2154 = j.crs && JSON.stringify(j.crs).includes("2154");
+
   const lines = [], rings = [], points = [];
   (function walk(g) {
     if (!g || typeof g !== "object") return;
@@ -806,16 +837,35 @@ function geojsonVertices(text) {
       case "MultiPoint": (g.coordinates || []).forEach(c => points.push(c)); break;
     }
   })(j);
+
   const src = lines.length ? lines : rings.length ? rings : points.length ? [points] : [];
   const pts = []; let skipped = 0;
+
   for (const seq of src) for (const c of (Array.isArray(seq) ? seq : [])) {
-    const p = Array.isArray(c) ? { lon: parseFloat(c[0]), lat: parseFloat(c[1]), ele: c.length > 2 ? parseFloat(c[2]) : NaN } : null;
-    if (!p || isNaN(p.lat) || isNaN(p.lon) || Math.abs(p.lat) > 90 || Math.abs(p.lon) > 180) skipped++; else pts.push(p);
+    if (!Array.isArray(c)) { skipped++; continue; }
+    let x = parseFloat(c[0]);
+    let y = parseFloat(c[1]);
+    const ele = c.length > 2 ? parseFloat(c[2]) : NaN;
+
+    if (isNaN(x) || isNaN(y)) { skipped++; continue; }
+
+    let lon = x, lat = y;
+    // Conversion automatique si le fichier est déclaré en 2154 OU si les coordonnées sont métriques (France métropolitaine)
+    if (is2154 || (x > 90000 && x < 1300000 && y > 6000000 && y < 7200000)) {
+      const wgs = lambert93ToWgs84(x, y);
+      lon = wgs.lon;
+      lat = wgs.lat;
+    }
+
+    if (isNaN(lat) || isNaN(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) skipped++;
+    else pts.push({ lon, lat, ele });
   }
+
   // Une altitude toujours à 0 est un simple remplissage, pas une mesure
   if (pts.every(p => isNaN(p.ele) || p.ele === 0)) pts.forEach(p => { p.ele = NaN; });
   return { pts, skipped };
 }
+
 const isGeojson = text => /^\s*\{/.test(text.replace(/^\ufeff/, ""));
 
 const sg = d => (d > 0 ? "+" : d < 0 ? "−" : "") + Math.abs(d).toFixed(1) + " m";
@@ -857,6 +907,7 @@ $("goN").addEventListener("click", async () => {
     lastMulti = pts.map((p, i) => ({ ...p, z: zs[i], ligne: i + 1, ele: eles[i] }));
     msg.textContent = "";
     $("csv").style.display = "block";
+    $("geojson").style.display = "block";
     renderMulti();
   } catch (e) {
     msg.className = "err";
@@ -934,6 +985,51 @@ $("csv").addEventListener("click", () => {
   downloadCSV(rows, t(M.csvName));
 });
 
+$("geojson").addEventListener("click", () => {
+  if (!lastMulti || !lastMulti.length) return;
+
+  const features = lastMulti.map((p, idx) => {
+    const zIgn = (p.z != null && p.z > -99990) ? Math.round(p.z * 100) / 100 : null;
+    const zGpx = (p.ele != null && !isNaN(p.ele)) ? Math.round(p.ele * 100) / 100 : null;
+    const diff = (zIgn !== null && zGpx !== null) ? Math.round((zGpx - zIgn) * 100) / 100 : null;
+
+    // Géométrie 3D utilisant l'altitude IGN officielle en priorité
+    const coords = zIgn !== null ? [p.lon, p.lat, zIgn] : [p.lon, p.lat];
+
+    return {
+      type: "Feature",
+      geometry: { type: "Point", coordinates: coords },
+      properties: {
+        id: idx + 1,
+        latitude: p.lat,
+        longitude: p.lon,
+        altitude_ign: zIgn,
+        altitude_gpx: zGpx,
+        difference_m: diff,
+        x_l93: p.x93 ? Math.round(p.x93 * 100) / 100 : null,
+        y_l93: p.y93 ? Math.round(p.y93 * 100) / 100 : null,
+        zone_cc: p.ccZone || null,
+        x_cc: p.xcc ? Math.round(p.xcc * 100) / 100 : null,
+        y_cc: p.ycc ? Math.round(p.ycc * 100) / 100 : null
+      }
+    };
+  });
+
+  const fc = {
+    type: "FeatureCollection",
+    crs: { type: "name", properties: { name: "urn:ogc:def:crs:OGC:1.3:CRS84" } },
+    features
+  };
+
+  const blob = new Blob([JSON.stringify(fc, null, 2)], { type: "application/geo+json;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "altitudes_ign_3d.geojson";
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+
 function downloadCSV(rows, name) {
   const csv = rows.map(r => r.join(";")).join("\n");
   const a = document.createElement("a");
@@ -978,35 +1074,58 @@ function downloadCSV(rows, name) {
 
   function parsePointsFile(text) {
     const lines = text.replace(/^\ufeff/, "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-    const pts = []; let skipped = 0, latI = -1, lonI = -1, eleI = -1, delim = ",", start = 0;
+    const pts = []; let skipped = 0, latI = -1, lonI = -1, xI = -1, yI = -1, eleI = -1, delim = ",", start = 0;
+
+    // Helper pour convertir X;Y Lambert 93 si les valeurs correspondent à la France métropolitaine
+    const tryL93 = (x, y, ele = NaN) => {
+      if (!isNaN(x) && !isNaN(y) && x > 90000 && x < 1300000 && y > 6000000 && y < 7200000) {
+        const wgs = lambert93ToWgs84(x, y);
+        return { lat: wgs.lat, lon: wgs.lon, ele };
+      }
+      return null;
+    };
+
     if (lines.length && /[a-z]/i.test(lines[0]) && !lines[0].includes("°")) {   // première ligne = en-têtes
       const h = lines[0];
       delim = h.includes(";") ? ";" : h.includes("\t") ? "\t" : ",";
       const cols = h.split(delim).map(c => c.trim().toLowerCase());
       latI = cols.findIndex(c => /^(lat|latitude|breedtegraad)/.test(c));
       lonI = cols.findIndex(c => /^(lon|lng|long|longitude|lengtegraad)/.test(c));
-      eleI = cols.findIndex(c => /^(ele|elevation|altitude_gpx|hoogte_gps|alt_gps)/.test(c));
+      xI = cols.findIndex(c => /^(x|x_reel|x_l93|lambert_x|easting)$/.test(c));
+      yI = cols.findIndex(c => /^(y|y_reel|y_l93|lambert_y|northing)$/.test(c));
+      eleI = cols.findIndex(c => /^(ele|elevation|altitude_gpx|hoogte_gps|alt_gps|z|zgs)$/.test(c));
       start = 1;
     }
+
     for (let i = start; i < lines.length; i++) {
       const line = lines[i]; let p = null;
       if (latI >= 0 && lonI >= 0) {
         const f = line.split(delim);
         p = { lat: num(f[latI]), lon: num(f[lonI]), ele: eleI >= 0 ? num(f[eleI]) : NaN };
+      } else if (xI >= 0 && yI >= 0) {
+        const f = line.split(delim);
+        p = tryL93(num(f[xI]), num(f[yI]), eleI >= 0 ? num(f[eleI]) : NaN);
       } else if (line.includes(";") || line.includes("\t")) {
         const n = line.split(/[;\t]/).map(num).filter(v => !isNaN(v));
-        p = n.length >= 2 ? { lat: n[0], lon: n[1] } : null;
+        if (n.length >= 2) p = tryL93(n[0], n[1], n[2]) || { lat: n[0], lon: n[1], ele: n[2] };
       } else {
-        p = parse(line);
+        const n = line.split(",").map(num).filter(v => !isNaN(v));
+        if (n.length >= 2 && tryL93(n[0], n[1])) {
+          p = tryL93(n[0], n[1], n[2]);
+        } else {
+          p = parse(line);
+        }
       }
       if (valid(p)) pts.push(fmtPt(p)); else skipped++;
     }
     return { pts, skipped };
   }
 
+
   $("clearN").addEventListener("click", () => {
     $("coordsN").value = ""; $("fileMsg").textContent = "";
     $("tableN").innerHTML = ""; $("msgN").textContent = ""; $("csv").style.display = "none";
+    $("geojson").style.display = "none";
     lastMulti = [];
     renderToken++;
   });
@@ -1404,5 +1523,6 @@ setPays(PAYS);
 applyLang();
 updateMapLinksFromInput();
 </script>
+
 </body>
 </html>
