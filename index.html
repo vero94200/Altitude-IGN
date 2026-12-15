@@ -328,6 +328,10 @@ const M = {
   profName: { fr: "profil-altimetrique.csv", nl: "hoogteprofiel.csv" },
   profNameKml: { fr: "profil-altimetrique.kml", nl: "hoogteprofiel.kml" },
   profNameDxf: { fr: "profil-altimetrique.dxf", nl: "hoogteprofiel.dxf" },
+  dxfL93: { fr: "Profil altimetrique IGN - RGF93 / Lambert 93 (EPSG:2154) - unites : metres",
+            nl: "Hoogteprofiel IGN - RGF93 / Lambert 93 (EPSG:2154) - eenheden: meter" },
+  dxfL72: { fr: "Profil altimetrique IGN - Belge 1972 / Lambert 72 (EPSG:31370) - unites : metres",
+            nl: "Hoogteprofiel NGI - Belge 1972 / Lambert 72 (EPSG:31370) - eenheden: meter" },
   sendT: {
     bad:  { fr: "Coordonnées non reconnues. Saisis d’abord un point.", nl: "Coördinaten niet herkend. Geef eerst een punt in." },
     dup:  { fr: "Ce point est déjà dans « Plusieurs points ».", nl: "Dit punt staat al in «Meerdere punten»." },
@@ -1549,17 +1553,21 @@ $("kmlP").addEventListener("click", () => {
   downloadFile(kml, t(M.profNameKml), "application/vnd.google-earth.kml+xml;charset=utf-8");
 });
 
-// --- Export du profil en DXF (polyligne 3D, RGF93 / Lambert 93 EPSG:2154, unités : mètres) ---
+// --- Export du profil en DXF (polyligne 3D, unités : mètres) ---
+// Projection selon le pays réglé : Belgique → Belge 1972 / Lambert 72 (EPSG:31370),
+// sinon RGF93 / Lambert 93 (EPSG:2154).
 $("dxfP").addEventListener("click", () => {
+  const be = PAYS === "be";
+  const proj = be ? p => toLambert72(p.lat, p.lon) : p => toLambert93(p.lat, p.lon);
   const pts = lastProfile.map(p => {
-    const c = toLambert93(p.lat, p.lon);
+    const c = proj(p);
     return { x: c.x, y: c.y, z: p.z === null ? 0 : p.z };
   });
   if (!pts.length) return;
   const g = (code, v) => code + "\n" + v + "\n";
   const xs = pts.map(p => p.x), ys = pts.map(p => p.y), zs = pts.map(p => p.z);
   const f3 = n => n.toFixed(3), f2 = n => n.toFixed(2);
-  let d = g(999, "Profil altimetrique IGN - RGF93 / Lambert 93 (EPSG:2154) - unites : metres");
+  let d = g(999, t(be ? M.dxfL72 : M.dxfL93));
   d += g(0, "SECTION") + g(2, "HEADER");
   d += g(9, "$ACADVER") + g(1, "AC1009");
   d += g(9, "$EXTMIN") + g(10, f3(Math.min(...xs))) + g(20, f3(Math.min(...ys))) + g(30, f2(Math.min(...zs)));
