@@ -202,6 +202,8 @@
     <div id="profGps" class="small"></div>
     <div id="profInfo" class="stats"></div>
     <button id="csvP" class="sec" style="display:none" data-i18n="csvP">Exporter le profil en CSV</button>
+    <button id="kmlP" class="sec" style="display:none" data-i18n="kmlP">Exporter le profil en KML</button>
+    <button id="dxfP" class="sec" style="display:none" data-i18n="dxfP">Exporter le profil en DXF</button>
   </div>
 </div>
 
@@ -255,6 +257,8 @@ const I18N = {
   swapAB: { fr: "Inverser A et B", nl: "A en B omwisselen" },
   loadP:  { fr: "Tracer le profil d’une trace GPX, KML ou GeoJSON", nl: "Profiel van een GPX-, KML- of GeoJSON-track tekenen" },
   csvP:   { fr: "Exporter le profil en CSV", nl: "Profiel exporteren als CSV" },
+  kmlP:   { fr: "Exporter le profil en KML", nl: "Profiel exporteren als KML" },
+  dxfP:   { fr: "Exporter le profil en DXF", nl: "Profiel exporteren als DXF" },
   profilAria: { fr: "Profil altimétrique", nl: "Hoogteprofiel" },
   titrePage:  { fr: "Altitude – France / Hoogte – Frankrijk", nl: "Hoogte – België / Altitude – Belgique" },
 };
@@ -322,6 +326,8 @@ const M = {
          zcc: {fr:"zone_cc", nl:"zone_cc"}, xcc: {fr:"x_cc_m", nl:"x_cc_m"}, ycc: {fr:"y_cc_m", nl:"y_cc_m"} },
   csvName:  { fr: "altitudes.csv", nl: "hoogtes.csv" },
   profName: { fr: "profil-altimetrique.csv", nl: "hoogteprofiel.csv" },
+  profNameKml: { fr: "profil-altimetrique.kml", nl: "hoogteprofiel.kml" },
+  profNameDxf: { fr: "profil-altimetrique.dxf", nl: "hoogteprofiel.dxf" },
   sendT: {
     bad:  { fr: "Coordonnées non reconnues. Saisis d’abord un point.", nl: "Coördinaten niet herkend. Geef eerst een punt in." },
     dup:  { fr: "Ce point est déjà dans « Plusieurs points ».", nl: "Dit punt staat al in «Meerdere punten»." },
@@ -1033,10 +1039,15 @@ $("geojson").addEventListener("click", () => {
 
 function downloadCSV(rows, name) {
   const csv = rows.map(r => r.join(";")).join("\n");
+  downloadFile("\ufeff" + csv, name, "text/csv;charset=utf-8");
+}
+
+function downloadFile(text, name, mime) {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
+  a.href = URL.createObjectURL(new Blob([text], { type: mime }));
   a.download = name;
   a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 // --- Charger un fichier de points (.txt ou .csv) dans « Plusieurs points » ---
@@ -1385,7 +1396,7 @@ async function runProfile(pts, total, gps) {
       } else $("profGps").textContent = "";
     } else { $("profLegend").innerHTML = ""; $("profGps").textContent = ""; }
     msg.className = ""; msg.textContent = "";
-    $("csvP").style.display = "block";
+    for (const id of ["csvP", "kmlP", "dxfP"]) $(id).style.display = "block";
   } catch (e) {
     msg.className = "err"; msg.textContent = t(M.PROF.error);
   }
@@ -1394,7 +1405,7 @@ async function runProfile(pts, total, gps) {
 $("goP").addEventListener("click", async () => {
   const msg = $("msgP");
   msg.textContent = ""; msg.className = "";
-  $("csvP").style.display = "none";
+  for (const id of ["csvP", "kmlP", "dxfP"]) $(id).style.display = "none";
   const A = parse($("ptA").value), B = parse($("ptB").value);
   const bad = p => !p || isNaN(p.lat) || isNaN(p.lon) || Math.abs(p.lat) > 90 || Math.abs(p.lon) > 180;
   if (bad(A) || bad(B)) { msg.className = "err"; msg.textContent = t(M.PROF.badCoords); return; }
@@ -1425,7 +1436,7 @@ $("fileP").addEventListener("change", () => {
     if (!rs) { msg.className = "err"; msg.textContent = t(M.PROF.noTrack); return; }
     const fmt = p => p.lat.toFixed(7) + ", " + p.lon.toFixed(7);
     $("ptA").value = fmt(track[0]); $("ptB").value = fmt(track[track.length - 1]);
-    $("csvP").style.display = "none";
+    for (const id of ["csvP", "kmlP", "dxfP"]) $(id).style.display = "none";
     msg.textContent = t(M.PROF.computing, N);
     await runProfile(rs.pts, rs.total, rs.gps.some(v => v !== null) ? rs.gps : null);
   };
@@ -1517,6 +1528,54 @@ $("csvP").addEventListener("click", () => {
     lastProfile.forEach((p, i) => rows[i + 1].push(p.gps != null ? p.gps.toFixed(2) : ""));
   }
   downloadCSV(rows, t(M.profName));
+});
+
+// --- Export du profil en KML (polyligne 3D, altitudes WGS84 ellipsoïdales ignorées : altitudes IGN en absolu) ---
+$("kmlP").addEventListener("click", () => {
+  const coords = lastProfile
+    .filter(p => p.z !== null)
+    .map(p => p.lon.toFixed(7) + "," + p.lat.toFixed(7) + "," + p.z.toFixed(2))
+    .join(" ");
+  if (!coords) return;
+  const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const kml = '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>' +
+    "<name>" + esc(t(M.profNameKml)) + "</name>" +
+    "<Placemark><name>" + esc(t(M.profilAria)) + "</name>" +
+    "<Style><LineStyle><color>ff0000ff</color><width>3</width></LineStyle></Style>" +
+    "<LineString><tessellate>1</tessellate><altitudeMode>absolute</altitudeMode>" +
+    "<coordinates>" + coords + "</coordinates></LineString></Placemark>" +
+    "</Document></kml>";
+  downloadFile(kml, t(M.profNameKml), "application/vnd.google-earth.kml+xml;charset=utf-8");
+});
+
+// --- Export du profil en DXF (polyligne 3D, RGF93 / Lambert 93 EPSG:2154, unités : mètres) ---
+$("dxfP").addEventListener("click", () => {
+  const pts = lastProfile.map(p => {
+    const c = toLambert93(p.lat, p.lon);
+    return { x: c.x, y: c.y, z: p.z === null ? 0 : p.z };
+  });
+  if (!pts.length) return;
+  const g = (code, v) => code + "\n" + v + "\n";
+  const xs = pts.map(p => p.x), ys = pts.map(p => p.y), zs = pts.map(p => p.z);
+  const f3 = n => n.toFixed(3), f2 = n => n.toFixed(2);
+  let d = g(999, "Profil altimetrique IGN - RGF93 / Lambert 93 (EPSG:2154) - unites : metres");
+  d += g(0, "SECTION") + g(2, "HEADER");
+  d += g(9, "$ACADVER") + g(1, "AC1009");
+  d += g(9, "$EXTMIN") + g(10, f3(Math.min(...xs))) + g(20, f3(Math.min(...ys))) + g(30, f2(Math.min(...zs)));
+  d += g(9, "$EXTMAX") + g(10, f3(Math.max(...xs))) + g(20, f3(Math.max(...ys))) + g(30, f2(Math.max(...zs)));
+  d += g(0, "ENDSEC");
+  d += g(0, "SECTION") + g(2, "TABLES");
+  d += g(0, "TABLE") + g(2, "LAYER") + g(70, 1);
+  d += g(0, "LAYER") + g(2, "PROFIL") + g(70, 0) + g(62, 1) + g(6, "CONTINUOUS");
+  d += g(0, "ENDTAB") + g(0, "ENDSEC");
+  d += g(0, "SECTION") + g(2, "ENTITIES");
+  d += g(0, "POLYLINE") + g(8, "PROFIL") + g(66, 1) + g(70, 8); // 70=8 : polyligne 3D
+  for (const p of pts)
+    d += g(0, "VERTEX") + g(8, "PROFIL") + g(10, f3(p.x)) + g(20, f3(p.y)) + g(30, f2(p.z));
+  d += g(0, "SEQEND") + g(8, "PROFIL");
+  d += g(0, "ENDSEC") + g(0, "EOF");
+  downloadFile(d, t(M.profNameDxf), "application/dxf;charset=utf-8");
 });
 
 // --- Initialisation ---
